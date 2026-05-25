@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CryptoPulse — Real-time Crypto Sentiment</title>
+<style>
+:root {
+  --bg: #0a0a1a;
+  --card: rgba(255,255,255,0.05);
+  --card-border: rgba(255,255,255,0.1);
+  --neon-green: #00ff88;
+  --neon-cyan: #00d4ff;
+  --neon-red: #ff4466;
+  --neon-yellow: #ffcc00;
+  --text: #e0e0e0;
+  --text-dim: #888;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; min-height:100vh; }
+.container { max-width:1200px; margin:0 auto; padding:20px; }
+header { display:flex; justify-content:space-between; align-items:center; padding:20px 0; border-bottom:1px solid var(--card-border); margin-bottom:24px; }
+header h1 { font-size:28px; background:linear-gradient(135deg,var(--neon-green),var(--neon-cyan)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+.refresh-timer { font-size:14px; color:var(--text-dim); }
+.refresh-timer span { color:var(--neon-cyan); font-weight:bold; }
+
+/* Glass cards */
+.glass { background:var(--card); border:1px solid var(--card-border); border-radius:16px; backdrop-filter:blur(20px); padding:24px; transition:transform 0.2s,box-shadow 0.2s; }
+.glass:hover { transform:translateY(-2px); box-shadow:0 8px 32px rgba(0,255,136,0.1); }
+
+/* Global metrics */
+.metrics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px; margin-bottom:24px; }
+.metric-card .label { font-size:13px; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; }
+.metric-card .value { font-size:28px; font-weight:700; }
+.metric-card .change { font-size:14px; margin-top:4px; }
+.metric-card .change.up { color:var(--neon-green); }
+.metric-card .change.down { color:var(--neon-red); }
+
+/* Fear & Greed */
+.fear-section { display:flex; align-items:center; gap:32px; margin-bottom:24px; flex-wrap:wrap; }
+.gauge-container { width:280px; height:160px; position:relative; }
+.gauge-bg { fill:none; stroke:rgba(255,255,255,0.1); stroke-width:20; }
+.gauge-fill { fill:none; stroke-width:20; stroke-linecap:round; transition:stroke-dashoffset 1.5s ease; }
+.gauge-label { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); text-align:center; }
+.gauge-value { font-size:48px; font-weight:800; }
+.gauge-text { font-size:18px; font-weight:600; margin-top:-4px; }
+.fear-details { flex:1; min-width:200px; }
+.fear-details h3 { font-size:16px; color:var(--text-dim); margin-bottom:12px; }
+.fear-bar { height:8px; border-radius:4px; background:linear-gradient(90deg,var(--neon-red),var(--neon-yellow),var(--neon-green)); margin-bottom:8px; position:relative; }
+.fear-marker { position:absolute; top:-4px; width:16px; height:16px; border-radius:50%; background:white; border:2px solid var(--bg); transform:translateX(-50%); transition:left 1.5s ease; }
+
+/* Coins table */
+.coins-section { margin-bottom:24px; overflow-x:auto; }
+.coins-section h2 { font-size:20px; margin-bottom:16px; }
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:12px; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; padding:12px 16px; border-bottom:1px solid var(--card-border); }
+td { padding:12px 16px; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; }
+tr:hover td { background:rgba(0,255,136,0.03); }
+.rank { color:var(--text-dim); width:40px; }
+.coin-name { display:flex; align-items:center; gap:10px; }
+.coin-symbol { color:var(--text-dim); font-size:13px; }
+.price { font-weight:600; font-variant-numeric:tabular-nums; }
+.change-up { color:var(--neon-green); }
+.change-down { color:var(--neon-red); }
+
+/* Trending */
+.trending-section h2 { font-size:20px; margin-bottom:16px; }
+.trending-scroll { display:flex; gap:16px; overflow-x:auto; padding-bottom:16px; -webkit-overflow-scrolling:touch; }
+.trending-card { min-width:180px; text-align:center; }
+.trending-card .symbol { font-size:24px; font-weight:700; margin-bottom:4px; }
+.trending-card .name { font-size:13px; color:var(--text-dim); margin-bottom:8px; }
+.trending-card .price { font-size:18px; font-weight:600; }
+
+/* Loading skeleton */
+.skeleton { background:linear-gradient(90deg,var(--card) 25%,rgba(255,255,255,0.1) 50%,var(--card) 75%); background-size:200% 100%; animation:shimmer 1.5s infinite; border-radius:8px; }
+@keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+@keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+.fade-in { animation:fadeIn 0.5s ease; }
+@keyframes pulseGlow { 0%,100%{filter:drop-shadow(0 0 6px var(--neon-green))} 50%{filter:drop-shadow(0 0 12px var(--neon-green))} }
+.glow { animation:pulseGlow 2s ease infinite; }
+
+footer { text-align:center; padding:32px 0; color:var(--text-dim); font-size:13px; border-top:1px solid var(--card-border); margin-top:32px; }
+footer a { color:var(--neon-cyan); text-decoration:none; }
+
+/* Status badge */
+.status { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:4px 12px; border-radius:20px; background:rgba(0,255,136,0.1); color:var(--neon-green); }
+.status-dot { width:6px; height:6px; border-radius:50%; background:var(--neon-green); }
+.status.offline { background:rgba(255,68,102,0.1); color:var(--neon-red); }
+.status.offline .status-dot { background:var(--neon-red); }
+
+@media(max-width:600px) {
+  .container { padding:12px; }
+  header h1 { font-size:22px; }
+  .metric-card .value { font-size:22px; }
+  .fear-section { flex-direction:column; align-items:flex-start; }
+  .gauge-container { width:240px; height:140px; }
+  .gauge-value { font-size:36px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>⚡ CryptoPulse</h1>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <div class="status" id="status"><span class="status-dot"></span>Live</div>
+      <div class="refresh-timer">Next refresh: <span id="countdown">60</span>s</div>
+    </div>
+  </header>
+
+  <!-- Global Metrics -->
+  <div class="metrics-grid" id="metrics">
+    <div class="glass metric-card">
+      <div class="label">Total Market Cap</div>
+      <div class="value skeleton" id="mcap" style="height:36px;width:180px;"></div>
+      <div class="change skeleton" id="mcap-change" style="height:18px;width:100px;margin-top:6px;"></div>
+    </div>
+    <div class="glass metric-card">
+      <div class="label">24h Volume</div>
+      <div class="value skeleton" id="volume" style="height:36px;width:160px;"></div>
+      <div class="change skeleton" id="vol-change" style="height:18px;width:100px;margin-top:6px;"></div>
+    </div>
+    <div class="glass metric-card">
+      <div class="label">BTC Dominance</div>
+      <div class="value skeleton" id="btc-dom" style="height:36px;width:120px;"></div>
+      <div class="change skeleton" id="btc-change" style="height:18px;width:100px;margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <!-- Fear & Greed -->
+  <div class="glass fear-section" id="fear-greed">
+    <div class="gauge-container">
+      <svg viewBox="0 0 280 160" width="280" height="160">
+        <path class="gauge-bg" d="M 30 140 A 110 110 0 0 1 250 140" />
+        <path class="gauge-fill glow" id="gauge-arc" d="M 30 140 A 110 110 0 0 1 250 140"
+              stroke="var(--neon-green)" stroke-dasharray="345.6" stroke-dashoffset="345.6" />
+      </svg>
+      <div class="gauge-label">
+        <div class="gauge-value" id="fg-value">—</div>
+        <div class="gauge-text" id="fg-text">Loading</div>
+      </div>
+    </div>
+    <div class="fear-details">
+      <h3>Fear & Greed Index</h3>
+      <div class="fear-bar">
+        <div class="fear-marker" id="fg-marker" style="left:50%"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-dim);">
+        <span>Extreme Fear</span><span>Neutral</span><span>Extreme Greed</span>
+      </div>
+      <p style="margin-top:12px;font-size:14px;color:var(--text-dim);" id="fg-desc">Measuring market sentiment from 0 (fear) to 100 (greed).</p>
+    </div>
+  </div>
+
+  <!-- Top Coins -->
+  <div class="glass coins-section">
+    <h2>🏆 Top Cryptocurrencies</h2>
+    <table>
+      <thead>
+        <tr><th class="rank">#</th><th>Name</th><th>Price</th><th>24h %</th><th>7d %</th><th>Market Cap</th></tr>
+      </thead>
+      <tbody id="coins-body">
+        <tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-dim);">Loading market data...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Trending -->
+  <div class="trending-section">
+    <h2>🔥 Trending</h2>
+    <div class="trending-scroll" id="trending">
+      <div class="glass trending-card skeleton" style="height:120px;min-width:180px;"></div>
+      <div class="glass trending-card skeleton" style="height:120px;min-width:180px;"></div>
+      <div class="glass trending-card skeleton" style="height:120px;min-width:180px;"></div>
+      <div class="glass trending-card skeleton" style="height:120px;min-width:180px;"></div>
+      <div class="glass trending-card skeleton" style="height:120px;min-width:180px;"></div>
+    </div>
+  </div>
+
+  <footer>Powered by <a href="https://anyway.sh" target="_blank">Anyway SuperAPI</a> · x402 Pay-per-call · Data from CoinMarketCap</footer>
+</div>
+
+<script>
+// Demo fallback data
+const DEMO = {
+  global: { total_market_cap:{usd:3.42e12}, total_volume:{usd:9.87e10}, market_cap_percentage:{btc:61.2} },
+  fearGreed: { value:72, classification:"Greed" },
+  coins: [
+    { cmc_rank:1, name:"Bitcoin", symbol:"BTC", quote:{usd:{price:104250.32,percent_change_24h:2.14,percent_change_7d:5.67,market_cap:2.08e12}} },
+    { cmc_rank:2, name:"Ethereum", symbol:"ETH", quote:{usd:{price:2587.41,percent_change_24h:1.87,percent_change_7d:3.21,market_cap:3.12e11}} },
+    { cmc_rank:3, name:"Tether", symbol:"USDT", quote:{usd:{price:1.00,percent_change_24h:0.01,percent_change_7d:0.00,market_cap:1.45e11}} },
+    { cmc_rank:4, name:"XRP", symbol:"XRP", quote:{usd:{price:2.38,percent_change_24h:-1.24,percent_change_7d:8.45,market_cap:1.37e11}} },
+    { cmc_rank:5, name:"BNB", symbol:"BNB", quote:{usd:{price:678.90,percent_change_24h:0.95,percent_change_7d:2.33,market_cap:9.87e10}} },
+    { cmc_rank:6, name:"Solana", symbol:"SOL", quote:{usd:{price:172.45,percent_change_24h:3.67,percent_change_7d:12.89,market_cap:8.45e10}} },
+    { cmc_rank:7, name:"USDC", symbol:"USDC", quote:{usd:{price:1.00,percent_change_24h:0.00,percent_change_7d:0.01,market_cap:6.12e10}} },
+    { cmc_rank:8, name:"Cardano", symbol:"ADA", quote:{usd:{price:0.78,percent_change_24h:-0.45,percent_change_7d:4.56,market_cap:2.78e10}} },
+    { cmc_rank:9, name:"Dogecoin", symbol:"DOGE", quote:{usd:{price:0.234,percent_change_24h:5.67,percent_change_7d:15.34,market_cap:3.45e10}} },
+    { cmc_rank:10, name:"TRON", symbol:"TRX", quote:{usd:{price:0.271,percent_change_24h:0.89,percent_change_7d:1.23,market_cap:2.34e10}} }
+  ],
+  trending: [
+    { name:"PEPE", symbol:"PEPE", quote:{usd:{price:0.00001432,percent_change_24h:18.45}} },
+    { name:"Render", symbol:"RNDR", quote:{usd:{price:5.67,percent_change_24h:12.34}} },
+    { name:"Aptos", symbol:"APT", quote:{usd:{price:6.12,percent_change_24h:9.87}} },
+    { name:"Sui", symbol:"SUI", quote:{usd:{price:4.23,percent_change_24h:7.65}} },
+    { name:"Arbitrum", symbol:"ARB", quote:{usd:{price:0.56,percent_change_24h:6.43}} }
+  ]
+};
+
+let countdown = 60;
+let intervalId;
+
+function fmt(n,dec=2){ return n>=1e12?'$'+(n/1e12).toFixed(dec)+'T':n>=1e9?'$'+(n/1e9).toFixed(dec)+'B':n>=1e6?'$'+(n/1e6).toFixed(dec)+'M':'$'+n.toLocaleString(); }
+function pct(n){ return (n>=0?'+':'')+n.toFixed(2)+'%'; }
+function pctClass(n){ return n>=0?'change-up':'change-down'; }
+
+function updateMetrics(g) {
+  const d = g.data || DEMO.global;
+  const mc = d.total_market_cap?.usd || d.quote?.total_market_cap;
+  const vol = d.total_volume?.usd || d.quote?.total_volume_24h;
+  const btc = d.market_cap_percentage?.btc || d.btc_dominance;
+  document.getElementById('mcap').textContent = fmt(mc);
+  document.getElementById('mcap').classList.remove('skeleton');
+  document.getElementById('volume').textContent = fmt(vol);
+  document.getElementById('volume').classList.remove('skeleton');
+  document.getElementById('btc-dom').textContent = (btc||0).toFixed(1)+'%';
+  document.getElementById('btc-dom').classList.remove('skeleton');
+}
+
+function updateFearGreed(fg) {
+  const d = fg.data || DEMO.fearGreed;
+  const val = d.value || d.data?.value || DEMO.fearGreed.value;
+  const cls = d.classification || d.data?.classification || DEMO.fearGreed.classification;
+  document.getElementById('fg-value').textContent = val;
+  document.getElementById('fg-text').textContent = cls;
+  document.getElementById('fg-text').style.color = val>60?'var(--neon-green)':val<40?'var(--neon-red)':'var(--neon-yellow)';
+  // Gauge arc: total length ~345.6
+  const offset = 345.6 - (val/100)*345.6;
+  const arc = document.getElementById('gauge-arc');
+  arc.style.strokeDashoffset = offset;
+  arc.style.stroke = val>60?'var(--neon-green)':val<40?'var(--neon-red)':'var(--neon-yellow)';
+  document.getElementById('fg-marker').style.left = val+'%';
+  document.getElementById('fg-desc').textContent = 'Current market sentiment: '+cls+' ('+val+'/100)';
+}
+
+function updateCoins(coins) {
+  const list = coins.data || DEMO.coins;
+  const tbody = document.getElementById('coins-body');
+  tbody.innerHTML = list.map(c => {
+    const q = c.quote?.usd || {};
+    return '<tr class="fade-in"><td class="rank">'+c.cmc_rank+'</td><td><div class="coin-name"><strong>'+c.name+'</strong><span class="coin-symbol">'+c.symbol+'</span></div></td><td class="price">$'+(q.price||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:6})+'</td><td class="'+pctClass(q.percent_change_24h||0)+'">'+pct(q.percent_change_24h||0)+'</td><td class="'+pctClass(q.percent_change_7d||0)+'">'+pct(q.percent_change_7d||0)+'</td><td>'+fmt(q.market_cap||0,1)+'</td></tr>';
+  }).join('');
+}
+
+function updateTrending(t) {
+  const list = t.data || DEMO.trending;
+  const el = document.getElementById('trending');
+  el.innerHTML = list.map(c => {
+    const q = c.quote?.usd || {};
+    return '<div class="glass trending-card fade-in"><div class="symbol">'+c.symbol+'</div><div class="name">'+c.name+'</div><div class="price">$'+(q.price||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:6})+'</div><div class="'+pctClass(q.percent_change_24h||0)+'" style="font-size:13px;margin-top:4px;">'+pct(q.percent_change_24h||0)+'</div></div>';
+  }).join('');
+}
+
+async function loadData() {
+  try {
+    // Try local API proxy first, then fall back to demo data
+    const [gRes, fgRes, cRes, tRes] = await Promise.allSettled([
+      fetch('/api/global').then(r=>r.json()),
+      fetch('/api/fear-greed').then(r=>r.json()),
+      fetch('/api/listings').then(r=>r.json()),
+      fetch('/api/trending').then(r=>r.json()),
+    ]);
+    updateMetrics(gRes.status==='fulfilled'?gRes.value:DEMO.global);
+    updateFearGreed(fgRes.status==='fulfilled'?fgRes.value:DEMO.fearGreed);
+    updateCoins(cRes.status==='fulfilled'?cRes.value:{data:DEMO.coins});
+    updateTrending(tRes.status==='fulfilled'?tRes.value:{data:DEMO.trending});
+    document.getElementById('status').className='status';
+    document.getElementById('status').innerHTML='<span class="status-dot"></span>Live';
+  } catch(e) {
+    // Demo mode
+    updateMetrics(DEMO.global);
+    updateFearGreed(DEMO.fearGreed);
+    updateCoins({data:DEMO.coins});
+    updateTrending({data:DEMO.trending});
+    document.getElementById('status').className='status offline';
+    document.getElementById('status').innerHTML='<span class="status-dot"></span>Demo Mode';
+  }
+  countdown = 60;
+}
+
+// Timer
+function tick() {
+  countdown--;
+  document.getElementById('countdown').textContent = countdown;
+  if (countdown <= 0) loadData();
+}
+
+loadData();
+intervalId = setInterval(tick, 1000);
+</script>
+</body>
+</html>
